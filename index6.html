@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MQTT IoT Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        body {
+            background-image: url('https://cdn.pixabay.com/animation/2026/05/10/12/07/12-07-49-893_512.gif');
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+        }
+        .glass {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+    </style>
+</head>
+<body class="min-h-screen text-white font-sans p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto space-y-6">
+        
+        <header class="glass rounded-2xl p-6 text-center shadow-xl">
+            <h1 class="text-2xl md:text-4xl font-bold tracking-wide mb-2 text-yellow-300">IoT Control Dashboard</h1>
+            <p class="text-sm md:text-base opacity-90">Broker: broker.hivemq.com:8884</p>
+            <div id="ntp-time" class="text-xl md:text-2xl font-mono mt-3 bg-black bg-opacity-40 inline-block px-4 py-1 rounded-full text-green-400">
+                กำลังโหลดเวลา...
+            </div>
+            <div id="status-mqtt" class="text-xs mt-2 text-red-400 font-bold">สถานะ MQTT: กำลังเชื่อมต่อ...</div>
+        </header>
+
+        <main class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="glass rounded-2xl p-6 flex flex-col items-center justify-center shadow-lg transition transform hover:scale-105">
+                <span class="text-lg font-semibold uppercase tracking-wider text-orange-300">Temperature</span>
+                <span id="val-temp" class="text-5xl md:text-6xl font-black my-4 text-white">--</span>
+                <span class="text-sm opacity-75">องศาเซลเซียส (°C)</span>
+            </div>
+            <div class="glass rounded-2xl p-6 flex flex-col items-center justify-center shadow-lg transition transform hover:scale-105">
+                <span class="text-lg font-semibold uppercase tracking-wider text-blue-300">Humidity</span>
+                <span id="val-hum" class="text-5xl md:text-6xl font-black my-4 text-white">--</span>
+                <span class="text-sm opacity-75">เปอร์เซ็นต์ (%)</span>
+            </div>
+        </main>
+
+        <section class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="glass rounded-2xl p-6 shadow-lg">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-bold text-emerald-300">Relay 1</h2>
+                    <span id="status-relay1" class="px-3 py-1 rounded-full text-xs font-bold bg-gray-600 text-white">UNKNOWN</span>
+                </div>
+                <div class="flex gap-4">
+                    <button onclick="controlRelay('relay1', 'ON')" class="flex-1 bg-green-600 hover:bg-green-500 font-bold py-3 rounded-xl transition duration-200 shadow-md">เปิด (ON)</button>
+                    <button onclick="controlRelay('relay1', 'OFF')" class="flex-1 bg-red-600 hover:bg-red-500 font-bold py-3 rounded-xl transition duration-200 shadow-md">ปิด (OFF)</button>
+                </div>
+            </div>
+
+            <div class="glass rounded-2xl p-6 shadow-lg">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-bold text-emerald-300">Relay 2</h2>
+                    <span id="status-relay2" class="px-3 py-1 rounded-full text-xs font-bold bg-gray-600 text-white">UNKNOWN</span>
+                </div>
+                <div class="flex gap-4">
+                    <button onclick="controlRelay('relay2', 'ON')" class="flex-1 bg-green-600 hover:bg-green-500 font-bold py-3 rounded-xl transition duration-200 shadow-md">เปิด (ON)</button>
+                    <button onclick="controlRelay('relay2', 'OFF')" class="flex-1 bg-red-600 hover:bg-red-500 font-bold py-3 rounded-xl transition duration-200 shadow-md">ปิด (OFF)</button>
+                </div>
+            </div>
+        </section>
+
+        <section class="glass rounded-2xl p-6 shadow-lg">
+            <h2 class="text-xl font-bold mb-4 text-cyan-300 border-b border-white border-opacity-20 pb-2">⏱️ ตั้งเวลาทำงานอัตโนมัติ (3 ช่วงเวลา)</h2>
+            <div class="space-y-4">
+                <script>
+                    for(let i=1; i<=3; i++) {
+                        document.write(`
+                        <div class="bg-black bg-opacity-30 p-4 rounded-xl grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
+                            <div class="font-semibold text-sm text-yellow-200">ช่วงเวลาที่ ${i}</div>
+                            <div>
+                                <label class="block text-xs opacity-75">เลือกอุปกรณ์:</label>
+                                <select id="timer-target-${i}" class="w-full bg-gray-800 text-white rounded p-1 text-sm">
+                                    <option value="relay1">Relay 1</option>
+                                    <option value="relay2">Relay 2</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs opacity-75">เวลาเปิด (ON):</label>
+                                <input type="time" id="timer-on-${i}" class="w-full bg-gray-800 text-white rounded p-1 text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs opacity-75">เวลาปิด (OFF):</label>
+                                <input type="time" id="timer-off-${i}" class="w-full bg-gray-800 text-white rounded p-1 text-sm">
+                            </div>
+                        </div>
+                        `);
+                    }
+                </script>
+            </div>
+        </section>
+
+    </div>
+
+    <script>
+        // --- 1. กำหนดค่า MQTT Topics ---
+        const TOPIC_TEMP = "somchaiap/esp32/temperature";
+        const TOPIC_HUM = "somchaiap/esp32/humidity";
+        const TOPIC_RELAY1_CMD = "somchaiap/relay1/cmd";
+        const TOPIC_RELAY2_CMD = "somchaiap/relay2/cmd";
+        const TOPIC_RELAY1_STATUS = "somchaiap/relay1/status";
+        const TOPIC_RELAY2_STATUS = "somchaiap/relay2/status";
+
+        // --- 2. การเชื่อมต่อ MQTT Broker via WebSockets Secure (wss) ---
+        // ใช้ชื่อโฮสต์และพอร์ต 8884 (สำหรับการเชื่อมต่อที่ปลอดภัยผ่านเว็บเบราว์เซอร์)
+        const client = mqtt.connect('wss://broker.hivemq.com:8884/mqtt');
+
+        client.on('connect', () => {
+            document.getElementById('status-mqtt').innerText = "สถานะ MQTT: เชื่อมต่อสำเร็จแล้ว";
+            document.getElementById('status-mqtt').className = "text-xs mt-2 text-green-400 font-bold";
+            
+            // Subscribe ทุก Topic ที่ต้องการรับค่า
+            client.subscribe([TOPIC_TEMP, TOPIC_HUM, TOPIC_RELAY1_STATUS, TOPIC_RELAY2_STATUS], (err) => {
+                if (!err) console.log("Subscribed to all topics successfully!");
+            });
+        });
+
+        client.on('error', (err) => {
+            console.error('Connection error: ', err);
+            document.getElementById('status-mqtt').innerText = "สถานะ MQTT: เชื่อมต่อล้มเหลว";
+        });
+
+        // รับข้อมูลจาก MQTT แล้วอัปเดตลง Webpage (ข้อ 1.1, 1.3)
+        client.on('message', (topic, message) => {
+            const payload = message.toString();
+            
+            if (topic === TOPIC_TEMP) {
+                document.getElementById('val-temp').innerText = payload;
+            } else if (topic === TOPIC_HUM) {
+                document.getElementById('val-hum').innerText = payload;
+            } else if (topic === TOPIC_RELAY1_STATUS) {
+                updateRelayUI('status-relay1', payload);
+            } else if (topic === TOPIC_RELAY2_STATUS) {
+                updateRelayUI('status-relay2', payload);
+            }
+        });
+
+        // ฟังก์ชันช่วยเปลี่ยนสีและข้อความของสถานะ Relay (ข้อ 1.3)
+        function updateRelayUI(elementId, status) {
+            const el = document.getElementById(elementId);
+            el.innerText = status.toUpperCase();
+            if (status.toUpperCase() === 'ON') {
+                el.className = "px-3 py-1 rounded-full text-xs font-bold bg-green-500 text-white animate-pulse";
+            } else if (status.toUpperCase() === 'OFF') {
+                el.className = "px-3 py-1 rounded-full text-xs font-bold bg-red-500 text-white";
+            }
+        }
+
+        // --- 3. ฟังก์ชันควบคุม Relay (ข้อ 1.2 และ ข้อ 2) ---
+        function controlRelay(relay, command) {
+            if (relay === 'relay1') {
+                client.publish(TOPIC_RELAY1_CMD, command, { retain: true });
+            } else if (relay === 'relay2') {
+                client.publish(TOPIC_RELAY2_CMD, command, { retain: true });
+            }
+            console.log(`Published ${command} to ${relay}`);
+        }
+
+        // --- 4. ดึงเวลาและจำลองเวลาด้วย NTP + ตรวจสอบ Timer (ข้อ 1.6, 1.7) ---
+        let currentDateTime = new Date();
+
+        // ฟังก์ชันซิงค์เวลาจริงจาก WorldTimeAPI (NTP ผ่าน HTTP)
+        function syncWithNTP() {
+            fetch('https://worldtimeapi.org/api/timezone/Asia/Bangkok')
+                .then(response => response.json())
+                .then(data => {
+                    currentDateTime = new Date(data.datetime);
+                    console.log("NTP Time Synced: ", currentDateTime);
+                })
+                .catch(err => console.log("NTP Sync failed, using Local Browser Time.", err));
+        }
+
+        // เรียกซิงค์ NTP ทุกๆ 5 นาที
+        syncWithNTP();
+        setInterval(syncWithNTP, 300000);
+
+        // อัปเดตเวลาบนหน้าจอทุกๆ 1 วินาที และตรวจสอบเวลาเปิด/ปิด Relay
+        setInterval(() => {
+            currentDateTime.setSeconds(currentDateTime.getSeconds() + 1);
+            
+            // ฟอร์แมตเวลาแสดงผล: HH:MM:SS
+            const hours = String(currentDateTime.getHours()).padStart(2, '0');
+            const minutes = String(currentDateTime.getMinutes()).padStart(2, '0');
+            const seconds = String(currentDateTime.getSeconds()).padStart(2, '0');
+            const currentTimeStr = `${hours}:${minutes}:${seconds}`;
+            const currentTimeShort = `${hours}:${minutes}`; // สำหรับเทียบกับ input type="time"
+
+            document.getElementById('ntp-time').innerText = `🕒 ${currentTimeStr}`;
+
+            // ตรวจสอบระบบตั้งเวลาทำงาน (3 ช่วงเวลา) ทุกวินาทีที่ 00 เพื่อไม่ให้สั่งซ้ำถี่เกินไป
+            if (seconds === "00") {
+                checkTimers(currentTimeShort);
+            }
+        }, 1000);
+
+        // ฟังก์ชันเช็คการตั้งเวลาล่วงหน้า
+        function checkTimers(currentTimeShort) {
+            for (let i = 1; i <= 3; i++) {
+                const target = document.getElementById(`timer-target-${i}`).value;
+                const timeOn = document.getElementById(`timer-on-${i}`).value;
+                const timeOff = document.getElementById(`timer-off-${i}`).value;
+
+                if (timeOn === currentTimeShort) {
+                    controlRelay(target, 'ON');
+                    console.log(`Timer ${i}: สั่งเปิด ${target} อัตโนมัติ`);
+                }
+                if (timeOff === currentTimeShort) {
+                    controlRelay(target, 'OFF');
+                    console.log(`Timer ${i}: สั่งปิด ${target} อัตโนมัติ`);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
